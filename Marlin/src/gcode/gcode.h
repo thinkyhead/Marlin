@@ -745,6 +745,10 @@ private:
     static void M48();
   #endif
 
+  #if ENABLED(STALLGUARD_TUNING)
+    static void M49();
+  #endif
+
   #if DGUS_LCD_UI_SERMOON_V1 || ALL(CREALITY_RTS, HAS_MEDIA)
     static void M72();
   #endif
