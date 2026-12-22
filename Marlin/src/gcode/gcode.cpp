@@ -562,10 +562,6 @@ void GcodeSuite::process_parsed_command(bool no_ok/*=false*/) {
         case 48: M48(); break;                                    // M48: Z probe repeatability test
       #endif
 
-      #if ENABLED(STALLGUARD_TUNING)
-        case 49: M49(); break;                                    // M49: StallGuard Tuning
-      #endif
-
       #if DGUS_LCD_UI_SERMOON_V1 || ALL(CREALITY_RTS, HAS_MEDIA)
         case 72: M72(); break;                                    // M72: Set Creality Cloud job name
       #endif

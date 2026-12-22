@@ -1123,7 +1123,6 @@ namespace LanguageWide_en {
     LSTR MSG_PREHEAT_M_END                = _UxGT("Preheat $ Hotend");
     LSTR MSG_PREHEAT_M_END_E              = _UxGT("Preheat $ Hotend ~");
     LSTR MSG_PREHEAT_M_SETTINGS           = _UxGT("Preheat $ Settings");
-    LSTR MSG_CONTINUE_TUNE_A              = _UxGT("Move Axis @ to Center");
     LSTR MSG_MEDIA_MENU                   = _UxGT("Select from ") MEDIA_TYPE_EN;
     LSTR MSG_NO_MEDIA                     = _UxGT("No ") MEDIA_TYPE_EN _UxGT(" Found");
     LSTR MSG_INFO_PRINT_COUNT             = _UxGT("Print Count");
