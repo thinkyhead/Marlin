@@ -161,6 +161,8 @@
 #define STR_OFF                             "OFF"
 #define STR_ENDSTOP_HIT                     "TRIGGERED"
 #define STR_ENDSTOP_OPEN                    "open"
+#define STR_FILAMENT_PRESENT                "PRESENT"
+#define STR_RUNOUT_DETECTED                 "Runout Detected"
 #define STR_DUPLICATION_MODE                "Duplication mode: "
 #define STR_SOFT_MIN                        "  Min: "
 #define STR_SOFT_MAX                        "  Max: "
@@ -266,6 +268,7 @@
 #define STR_T_HEATING_FAILED                "Heating failed"
 #define STR_T_THERMAL_RUNAWAY               "Thermal Runaway"
 #define STR_T_THERMAL_MALFUNCTION           "Thermal Malfunction"
+#define STR_T_HEATER_STUCK                  "Heater stuck on"
 #define STR_T_MAXTEMP                       "MAXTEMP triggered"
 #define STR_T_MINTEMP                       "MINTEMP triggered"
 #define STR_ERR_PROBING_FAILED              "Probing Failed"
@@ -656,7 +659,6 @@
          DISPLAY_CHARSET_ISO10646_5, \
          DISPLAY_CHARSET_ISO10646_KANA, \
          DISPLAY_CHARSET_ISO10646_GREEK, \
-         DISPLAY_CHARSET_ISO10646_CN, \
          DISPLAY_CHARSET_ISO10646_TR, \
          DISPLAY_CHARSET_ISO10646_PL, \
          DISPLAY_CHARSET_ISO10646_CZ, \

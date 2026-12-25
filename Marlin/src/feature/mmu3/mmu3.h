@@ -91,6 +91,7 @@
       ParkExtruder = 1, // The extruder was parked.
       Cooldown = 2,   // The extruder was allowed to cool.
       CooldownPending = 4,
+      Saved = 8,      // Print state saved (and the head parked, if it was allowed to move); don't repeat that until resumed.
     };
 
     // Source of operation error
@@ -414,6 +415,8 @@
     ErrorSource lastErrorSource = ErrorSource::ErrorSourceNone;
     Buttons lastButton = Buttons::NoButton;
     uint16_t lastReadRegisterValue = 0;
+    bool accessRegister(const uint8_t address, const bool write, const uint16_t data);
+    bool tunePending = false; // The Tune screen was requested and will be opened by manage_response()
     Buttons printerButtonOperation = Buttons::NoButton;
 
     #if ENABLED(MMU_MENUS)

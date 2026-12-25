@@ -17,16 +17,40 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+#pragma once
+
+/**
+ * lcd/extui/dgus/creality/AxisSettingsHandler.h
+ *
+ * Per-axis motion and stepper driver settings for the Creality CR-6
+ * touch screen, ported from the CR6Community firmware.
  */
 
-#ifdef ARDUINO_ARCH_AT32
+#include "../DGUSScreenHandler.h"
 
-#include "../../../inc/MarlinConfig.h"
+class AxisSettingsHandler {
+public:
+  static void handleNavigation(DGUS_VP_Variable &var, void *val_ptr);
+  static void handleBackNavigation(DGUS_VP_Variable &var, void *val_ptr);
 
-#if ENABLED(EEPROM_I2C) || ENABLED(EEPROM_SPI)
+public: // Needed for VP auto-upload
+  static uint16_t axis_settings_title_icon;
 
-  // I2C/SPI EEPROM emulation
-  // AT32 uses Wire library for I2C (already available in Arduino core)
+  static float axis_steps_mm;
+  static uint16_t max_acceleration_mm_per_s2;
 
-#endif // EEPROM_I2C || EEPROM_SPI
-#endif // ARDUINO_ARCH_AT32
+  static float jerk;
+  static feedRate_t max_feedrate;
+
+  static bool has_tmc_settings;
+  #if HAS_TRINAMIC_CONFIG
+    static uint16_t tmc_current;
+    static bool stealthchop;
+    static uint32_t hybrid_threshold;
+  #endif
+
+private:
+  static AxisEnum current_axis;
+};

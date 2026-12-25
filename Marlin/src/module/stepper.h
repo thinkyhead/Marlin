@@ -342,9 +342,8 @@ constexpr uint8_t index_of_axis(const AxisEnum axis E_OPTARG(const uint8_t einde
 
 #if ANY(FREEZE_FEATURE, SOFT_FEED_HOLD)
 
-  typedef union {
-    uint8_t state;
-    struct { bool triggered:1, solid:1; };
+  typedef struct {
+    bool triggered:1, solid:1;
   } frozen_state_t;
 
   enum FrozenState { FROZEN_TRIGGERED, FROZEN_SOLID };
@@ -778,7 +777,7 @@ class Stepper {
     }
 
     static void enable_axis(const AxisEnum axis);
-    static bool disable_axis(const AxisEnum axis);
+    static bool disable_axis(const AxisEnum axis, const bool power_only=false);
 
     #if HAS_EXTRUDERS
       static void enable_extruder(E_TERN_(const uint8_t eindex=0));
@@ -794,7 +793,7 @@ class Stepper {
 
     #define  ENABLE_EXTRUDER(N)  enable_extruder(E_TERN_(N))
     #define DISABLE_EXTRUDER(N) disable_extruder(E_TERN_(N))
-    #define AXIS_IS_ENABLED(N,V...) axis_is_enabled(N E_OPTARG(#V))
+    #define AXIS_IS_ENABLED(N,V...) axis_is_enabled(N E_OPTARG(V+0))
 
     static void enable_all_steppers();
     static void disable_all_steppers();

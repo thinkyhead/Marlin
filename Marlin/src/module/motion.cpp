@@ -623,7 +623,7 @@ void Motion::report_position_projected() {
 
     #define _APPLY_HYBRID_THRS(A) do{ \
       if (homing) { \
-        saved.A = stepper##A.get_pwm_thrs(); \
+        saved.A = stepper##A.stored.hybrid_thrs; \
         stepper##A.set_pwm_thrs(homing_hybrid_thrs.A); \
       } \
       else \
@@ -890,15 +890,20 @@ void Motion::sync_plan_position() {
 void Motion::get_cartesian_from_steppers() {
   #if ENABLED(DELTA)
     forward_kinematics(planner.get_axis_positions_mm());
-  #elif IS_SCARA
+  #elif ENABLED(AXEL_TPARA)
     forward_kinematics(
-      planner.get_axis_position_degrees(A_AXIS), planner.get_axis_position_degrees(B_AXIS)
-      OPTARG(AXEL_TPARA, planner.get_axis_position_degrees(C_AXIS))
+      planner.get_axis_position_degrees(A_AXIS), planner.get_axis_position_degrees(B_AXIS),
+      planner.get_axis_position_degrees(C_AXIS)
     );
+  #elif IS_SCARA
+    forward_kinematics(planner.get_axis_position_degrees(A_AXIS), planner.get_axis_position_degrees(B_AXIS));
     cartes.z = planner.get_axis_position_mm(Z_AXIS);
   #elif ENABLED(POLAR)
     forward_kinematics(planner.get_axis_position_mm(X_AXIS), planner.get_axis_position_degrees(B_AXIS));
     cartes.z = planner.get_axis_position_mm(Z_AXIS);
+  #elif ENABLED(POLARGRAPH)
+    forward_kinematics(planner.get_axis_position_mm(A_AXIS), planner.get_axis_position_mm(B_AXIS));
+    TERN_(HAS_Z_AXIS, cartes.z = planner.get_axis_position_mm(Z_AXIS));
   #else
     NUM_AXIS_CODE(
       cartes.x = planner.get_axis_position_mm(X_AXIS),
@@ -933,7 +938,8 @@ void Motion::set_current_from_steppers_for_axis(const AxisEnum axis) {
 
   TERN_(HAS_POSITION_MODIFIERS, planner.unapply_modifiers(pos, true));
 
-  if (axis == ALL_AXES_ENUM)
+  // The TPARA shoulder and elbow each move X, Y, and Z, so a stopped move is off the commanded XY too
+  if (axis == ALL_AXES_ENUM || ENABLED(AXEL_TPARA))
     position = pos;
   else
     position[axis] = pos[axis];
@@ -979,14 +985,9 @@ void Motion::goto_current_position(const feedRate_t fr_mm_s/*=feedrate_mm_s*/) {
     //SERIAL_ECHOLNPGM("Prepare fast move to destination: ", destination.x , ",", destination.y,  ",", destination.z, "," , destination.e);
     //SERIAL_EOL();
 
-    #if UBL_SEGMENTED
-      // UBL segmented line will do Z-only moves in single segment
-      bedlevel.line_to_destination_segmented(scaled_fr_mm_s);
-    #else
-      if (position == destination) return;
+    if (position == destination) return;
 
-      planner.buffer_line(destination, scaled_fr_mm_s);
-    #endif
+    planner.buffer_line(destination, scaled_fr_mm_s);
 
     position = destination;
   }
@@ -1208,21 +1209,30 @@ void Motion::blocking_move(const xy_pos_t &raw, const feedRate_t fr_mm_s/*=0.0f*
     #include "../lcd/dwin/proui/dwin.h" // for Z_POST_CLEARANCE
   #endif
 
-  /**
-   * Move Z to Z_POST_CLEARANCE,
-   * The axis is allowed to move down.
-   */
   #ifndef Z_POST_CLEARANCE  // May be set by proui/dwin.h :-P
     #ifdef Z_AFTER_HOMING
       #define Z_POST_CLEARANCE Z_AFTER_HOMING
     #else
       #define Z_POST_CLEARANCE Z_CLEARANCE_FOR_HOMING
+      #define Z_POST_IS_HOMING_CLEARANCE 1
     #endif
   #endif
 
+  /**
+   * Move Z to Z_POST_CLEARANCE after homing Z.
+   *  - With Z_AFTER_HOMING (or homing to Z max) move up or down to that height.
+   *  - Otherwise this is the same Z_CLEARANCE_FOR_HOMING that G28 raises to before
+   *    homing, so apply the probe offset the same way G28 does, and only move up.
+   *    The head may already be higher (e.g., after stowing the probe) and moving
+   *    down would only make the next G28 or G29 raise Z again.
+   */
   void Motion::do_move_after_z_homing() {
     DEBUG_SECTION(mzah, "do_move_after_z_homing", DEBUGGING(LEVELING));
-    do_z_clearance(Z_POST_CLEARANCE, false, true);
+    #if ENABLED(Z_POST_IS_HOMING_CLEARANCE) && !Z_HOME_TO_MAX
+      do_z_clearance(Z_POST_CLEARANCE, ENABLED(HOMING_Z_WITH_PROBE));
+    #else
+      do_z_clearance(Z_POST_CLEARANCE, false, true);
+    #endif
   }
 
   void Motion::do_z_post_clearance() { do_z_clearance(Z_POST_CLEARANCE); }
@@ -1566,10 +1576,10 @@ void Motion::restore_feedrate_and_scaling() {
 
 #endif // !HAS_SOFTWARE_ENDSTOPS
 
-FORCE_INLINE void segment_idle(millis_t &next_idle_ms) {
+FORCE_INLINE void segment_idle(MTimeout24 &idle_timer) {
   const millis_t ms = millis();
-  if (ELAPSED(ms, next_idle_ms)) {
-    next_idle_ms = ms + 200UL;
+  if (idle_timer.elapsed(ms)) {
+    idle_timer.start(200, ms);
     return marlin.idle();
   }
   thermalManager.task();  // Returns immediately on most calls
@@ -1694,12 +1704,6 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
    *
    * This calls planner.buffer_line several times, adding
    * small incremental moves for DELTA or SCARA.
-   *
-   * For Unified Bed Leveling (Delta or Segmented Cartesian)
-   * the bedlevel.line_to_destination_segmented method replaces this.
-   *
-   * For Auto Bed Leveling (Bilinear) with SEGMENT_LEVELED_MOVES
-   * this is replaced by goto_destination_segmented below.
    */
   bool Motion::goto_destination_kinematic() {
 
@@ -1712,9 +1716,9 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
     //SERIAL_ECHOLNPGM("Current pos: ", position.x, " , ", position.y, " , ", position.z, " , ", position.e);
     //SERIAL_ECHOLNPGM("Difference : ", diff.x, " , ", diff.y, " , ", diff.z, " , ", diff.e);
 
-    // For TPARA always split up the move, then skip next code
-    // For DELTA/SCARA if the move is only in Z/E don't split up the move
-    if (TERN0(AXEL_TPARA, !diff.x && !diff.y)) {
+    // If the move is only in Z/E don't split up the move.
+    // TPARA always splits it up, because its arm joints also move Z.
+    if (DISABLED(AXEL_TPARA) && !diff.x && !diff.y) {
       planner.buffer_line(destination, scaled_fr_mm_s);
       return false; // caller will update position
     }
@@ -1778,9 +1782,9 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
     xyze_pos_t raw = position;
 
     // Calculate and execute the segments
-    millis_t next_idle_ms = millis() + 200UL;
+    MTimeout24 idle_timer(200);
     while (--segments) {
-      segment_idle(next_idle_ms);
+      segment_idle(idle_timer);
       raw += segment_distance;
       if (!planner.buffer_line(raw, scaled_fr_mm_s, extruder, hints))
         break;
@@ -1794,7 +1798,7 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
 
 #else // !IS_KINEMATIC
 
-  #if ENABLED(SEGMENT_LEVELED_MOVES) && DISABLED(AUTO_BED_LEVELING_UBL)
+  #if ENABLED(SEGMENT_LEVELED_MOVES)
 
     /**
      * Prepare a segmented move on a CARTESIAN setup.
@@ -1847,9 +1851,9 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
       xyze_pos_t raw = position;
 
       // Calculate and execute the segments
-      millis_t next_idle_ms = millis() + 200UL;
+      MTimeout24 idle_timer(200);
       while (--segments) {
-        segment_idle(next_idle_ms);
+        segment_idle(idle_timer);
         raw += segment_distance;
         if (!planner.buffer_line(raw, fr_mm_s, extruder, hints))
           break;
@@ -1860,7 +1864,55 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
       planner.buffer_line(destination, fr_mm_s, extruder, hints);
     }
 
-  #endif // SEGMENT_LEVELED_MOVES && !AUTO_BED_LEVELING_UBL
+  #elif HAS_MESH
+
+    /**
+     * Prepare a mesh-leveled linear move in a Cartesian setup,
+     * splitting the move where it crosses mesh lines.
+     * The Planner applies leveling to each segment.
+     */
+    void Motion::goto_destination_mesh_split(const feedRate_t scaled_fr_mm_s) {
+      #if ENABLED(AUTO_BED_LEVELING_BILINEAR)
+        #define MESH_LINE(A,I) bedlevel.get_line_##A(I)
+      #else
+        #define MESH_LINE(A,I) bedlevel.get_mesh_##A(I)
+      #endif
+
+      const xyze_pos_t start = position, end = destination;
+      const xy_uint8_t scel = bedlevel.cell_indexes(start), ecel = bedlevel.cell_indexes(end);
+
+      // Mesh lines left to cross on each axis
+      xy_uint8_t todo = scel.diff(ecel);
+
+      if (todo.x || todo.y) {
+        const xyze_float_t dist = end - start;
+        const xy_int8_t dir = { int8_t(ecel.x > scel.x ? 1 : -1), int8_t(ecel.y > scel.y ? 1 : -1) };
+
+        // The next mesh line on each axis, in the direction of travel
+        xy_uint8_t line = { uint8_t(scel.x + (dir.x > 0)), uint8_t(scel.y + (dir.y > 0)) };
+
+        const xy_float_t inv = { todo.x ? 1.0f / dist.x : 0.0f, todo.y ? 1.0f / dist.y : 0.0f };
+
+        // Move to each crossing in order of distance
+        while (todo.x || todo.y) {
+          // Fraction of the move to reach the next X and Y mesh lines
+          const float tx = todo.x ? (MESH_LINE(x, line.x) - start.x) * inv.x : 2.0f,
+                      ty = todo.y ? (MESH_LINE(y, line.y) - start.y) * inv.y : 2.0f,
+                      t = _MIN(tx, ty);
+          if (tx <= t) { line.x += dir.x; todo.x--; }
+          if (ty <= t) { line.y += dir.y; todo.y--; }
+          position = start + dist * t;
+          goto_current_position(scaled_fr_mm_s);
+        }
+      }
+
+      position = end;
+      goto_current_position(scaled_fr_mm_s);
+
+      #undef MESH_LINE
+    }
+
+  #endif // HAS_MESH
 
   /**
    * Prepare a linear move in a Cartesian setup.
@@ -1874,27 +1926,16 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
     const float scaled_fr_mm_s = mms_scaled();
     #if HAS_MESH
       if (planner.leveling_active && planner.leveling_active_at_z(destination.z)) {
-        #if ENABLED(AUTO_BED_LEVELING_UBL)
-          #if UBL_SEGMENTED
-            return bedlevel.line_to_destination_segmented(scaled_fr_mm_s);
-          #else
-            bedlevel.line_to_destination_cartesian(scaled_fr_mm_s, extruder); // UBL's motion routine needs to know about
-            return true;                                                             // all moves, including Z-only moves.
-          #endif
-        #elif ENABLED(SEGMENT_LEVELED_MOVES)
+        #if ENABLED(SEGMENT_LEVELED_MOVES)
           goto_destination_segmented(scaled_fr_mm_s);
           return false; // caller will update position
         #else
           /**
-           * For MBL and ABL-BILINEAR only segment moves when X or Y are involved.
+           * Only split moves on mesh lines when X or Y are involved.
            * Otherwise fall through to do a direct single move.
            */
           if (xy_pos_t(position) != xy_pos_t(destination)) {
-            #if ENABLED(MESH_BED_LEVELING)
-              bedlevel.line_to_destination(scaled_fr_mm_s);
-            #elif ENABLED(AUTO_BED_LEVELING_BILINEAR)
-              bedlevel.line_to_destination(scaled_fr_mm_s);
-            #endif
+            goto_destination_mesh_split(scaled_fr_mm_s);
             return true;
           }
         #endif
@@ -1921,7 +1962,8 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
   bool Motion::idex_mirrored_mode           = false;                        // Used in mode 3
   xyz_pos_t Motion::raised_parked_position;                                 // Used in mode 1
   bool Motion::active_extruder_parked       = false;                        // Used in mode 1, 2 & 3
-  millis_t Motion::delayed_move_time        = 0;                            // Used in mode 1
+  MTimeout Motion::delayed_move_timer;                                      // Used in mode 1
+  uint16_t Motion::delayed_move_interval    = 0;                            // Used in mode 1
   celsius_t Motion::duplicate_extruder_temp_offset = 0;                     // Used in mode 2 & 3
 
   void Motion::set_extruder_duplication(const bool dupe, const int8_t tool_index/*=-1*/) {
@@ -1936,9 +1978,14 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
   }
 
   void Motion::idex_set_parked(const bool park/*=true*/) {
-    delayed_move_time = 0;
+    delayed_move_interval = 0;
     active_extruder_parked = park;
     if (park) raised_parked_position = position;  // Remember current raised toolhead position for use by unpark
+  }
+
+  // Update one axis of the remembered parked position, e.g., after it is homed
+  void Motion::idex_update_parked(const AxisEnum axis) {
+    if (active_extruder_parked) raised_parked_position[axis] = position[axis];
   }
 
   /**
@@ -1957,10 +2004,11 @@ float Motion::get_move_distance(const xyze_pos_t &diff OPTARG(HAS_ROTATIONAL_AXE
             // This is a travel move (with no extrusion)
             // Skip it, but keep track of the current position
             // (so it can be used as the start of the next non-travel move)
-            if (delayed_move_time != UINT32_MAX) {
+            if (delayed_move_interval != 1) {
               position = destination;
               NOLESS(raised_parked_position.z, destination.z);
-              delayed_move_time = next_millis(millis() + 1000UL);
+              delayed_move_timer.prime();
+              delayed_move_interval = 1000;
               return true;
             }
           }
@@ -2089,19 +2137,7 @@ void Motion::prepare_line_to_destination() {
 
   if (unpark_before_move()) return;
 
-  if (
-    #if UBL_SEGMENTED
-      #if IS_KINEMATIC // UBL using Kinematic / Cartesian cases as a workaround for now.
-        bedlevel.line_to_destination_segmented(mms_scaled())
-      #else
-        goto_destination_cartesian()
-      #endif
-    #elif IS_KINEMATIC
-      goto_destination_kinematic()
-    #else
-      goto_destination_cartesian()
-    #endif
-  ) return;
+  if (TERN(IS_KINEMATIC, goto_destination_kinematic(), goto_destination_cartesian())) return;
 
   position = destination;
 }
@@ -2256,7 +2292,7 @@ void Motion::prepare_line_to_destination() {
         default: break;
       }
 
-      TERN_(IMPROVE_HOMING_RELIABILITY, sg_guard_period = millis() + default_sg_guard_duration);
+      TERN_(IMPROVE_HOMING_RELIABILITY, sg_guard_timer.start(default_sg_guard_duration));
 
       return stealth_states;
     }
@@ -2698,6 +2734,9 @@ void Motion::prepare_line_to_destination() {
         // Move away from the endstop by the axis HOMING_BUMP_MM
         if (DEBUGGING(LEVELING)) DEBUG_ECHOLNPGM("Move Away: ", -bump, "mm");
         do_homing_move(axis, -bump, TERN0(HOMING_Z_WITH_PROBE, (axis == Z_AXIS ? z_probe_fast_mm_s : 0)), false);
+
+        // Clear the stall state latched by polled (SPI) sensorless endstops
+        TERN_(SPI_ENDSTOPS, endstops.clear_endstop_state());
 
         #if ENABLED(DETECT_BROKEN_ENDSTOP)
 

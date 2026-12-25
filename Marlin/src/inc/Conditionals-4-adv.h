@@ -1254,6 +1254,30 @@
   #undef THERMOCOUPLE_MAX_ERRORS
 #endif
 
+#if ENABLED(ADS1115_THERMISTORS)
+  #ifdef ADS1115_CHANNEL_0
+    #define TEMP_SENSOR_0_IS_ADS1115 1
+  #endif
+  #ifdef ADS1115_CHANNEL_1
+    #define TEMP_SENSOR_1_IS_ADS1115 1
+  #endif
+  #ifdef ADS1115_CHANNEL_2
+    #define TEMP_SENSOR_2_IS_ADS1115 1
+  #endif
+  #ifdef ADS1115_CHANNEL_BED
+    #define TEMP_SENSOR_BED_IS_ADS1115 1
+  #endif
+  #ifdef ADS1115_CHANNEL_CHAMBER
+    #define TEMP_SENSOR_CHAMBER_IS_ADS1115 1
+  #endif
+  #if TEMP_SENSOR_0_IS_ADS1115 || TEMP_SENSOR_1_IS_ADS1115 || TEMP_SENSOR_2_IS_ADS1115 || TEMP_SENSOR_BED_IS_ADS1115 || TEMP_SENSOR_CHAMBER_IS_ADS1115
+    #define HAS_ADS1115 1
+  #endif
+  #ifdef ADS1115_VREF_CHANNEL
+    #define ADS1115_HAS_VREF_CHANNEL 1
+  #endif
+#endif
+
 #if TEMP_SENSOR_CHAMBER == -4
   #define TEMP_SENSOR_CHAMBER_IS_AD8495 1
 #elif TEMP_SENSOR_CHAMBER == -3
@@ -1473,10 +1497,11 @@
   #define HAS_STATUS_MESSAGE_TIMEOUT 1
 #endif
 
-// Status message buffer size. STATUS_MESSAGE_SCROLLING allows a longer message.
+// Status message size, in characters (LENGTH) and buffer bytes (BYTES).
+// STATUS_MESSAGE_SCROLLING allows a longer message, such as a long filename.
 #if ANY(HAS_WIRED_LCD, DWIN_LCD_PROUI)
   #if ALL(HAS_MEDIA, STATUS_MESSAGE_SCROLLING)
-    #define MAX_MESSAGE_LENGTH _MAX(LONG_FILENAME_BYTES, LCD_WIDTH)
+    #define MAX_MESSAGE_LENGTH _MAX(LONG_FILENAME_CHARS, LCD_WIDTH)
     #define MAX_MESSAGE_BYTES _MAX(LONG_FILENAME_BYTES, MAX_LANG_CHARSIZE * (LCD_WIDTH))
   #else
     #define MAX_MESSAGE_LENGTH LCD_WIDTH
@@ -1502,6 +1527,10 @@
   #define HAS_EXTRA_PROGRESS 1
 #endif
 
+#if ANY(GCODE_PREVIEW_JPEG, GCODE_PREVIEW_QOI, GCODE_PREVIEW_MKS)
+  #define HAS_TFT_GCODE_PREVIEW 1
+#endif
+
 #if HAS_PRINT_PROGRESS && ANY(PRINT_PROGRESS_SHOW_DECIMALS, SHOW_REMAINING_TIME)
   #define HAS_PRINT_PROGRESS_PERMYRIAD 1
 #endif
@@ -1525,6 +1554,9 @@
 #endif
 #if ANY(EXTENSIBLE_UI, IS_NEWPANEL, EMERGENCY_PARSER, HAS_ADC_BUTTONS, HAS_DWIN_E3V2, SOVOL_SV06_RTS, CREALITY_RTS)
   #define HAS_RESUME_CONTINUE 1
+#endif
+#if HAS_ADC_BUTTONS && !defined(ADC_BUTTON_DEBOUNCE_DELAY)
+  #define ADC_BUTTON_DEBOUNCE_DELAY 16
 #endif
 
 // Color LEDs (with optional White channel)
@@ -1895,6 +1927,11 @@
   #if ENABLED(POWER_MONITOR_CURRENT) && (ENABLED(POWER_MONITOR_VOLTAGE) || defined(POWER_MONITOR_FIXED_VOLTAGE))
     #define HAS_POWER_MONITOR_WATTS 1
   #endif
+#endif
+
+// If serial needs to be redirected to SD for any reason
+#if ENABLED(EXPORT_ACTIVE_SETTINGS)
+  #define SERIAL_2_FILE   // Dump serial output to file
 #endif
 
 // Flags for Case Light having a color property or a single pin

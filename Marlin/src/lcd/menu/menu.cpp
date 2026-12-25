@@ -24,7 +24,7 @@
 
 #if HAS_MARLINUI_MENU
 
-#include "menu.h"
+#include "menu_item.h"
 #include "../../module/planner.h"
 #include "../../module/motion.h"
 #include "../../module/printcounter.h"
@@ -121,8 +121,8 @@ void MarlinUI::_goto_previous_screen(TERN_(TURBO_BACK_MENU_ITEM, const bool is_b
 
 // All Edit Screens run the same way, but `draw_edit_screen` is implementation-specific
 void MenuEditItemBase::edit_screen(strfunc_t strfunc, loadfunc_t loadfunc) {
-  // Reset repeat_delay for Touch Buttons
-  TERN_(HAS_TOUCH_BUTTONS, ui.repeat_delay = BUTTON_DELAY_EDIT);
+  // Use the edit screen button repeat interval
+  TERN_(HAS_BUTTON_REPEAT, ui.repeat_delay = BUTTON_DELAY_EDIT);
   // Constrain ui.encoderPosition to 0 ... maxEditValue (calculated in encoder steps)
   ui.encoderPosition = constrain(int32_t(ui.encoderPosition), 0, maxEditValue);
   // If drawing is flagged then redraw the (whole) edit screen
@@ -169,6 +169,52 @@ void MenuEditItemBase::goto_edit_screen(
   liveEdit = le;
 }
 
+/**
+ * The item on the current line: act on a click, then draw the item unless the screen changed.
+ * Each kind of item has one copy of this code, shared by all the menus. Return true if it was clicked.
+ */
+#define MENU_ITEM_BODY(V...) do{              \
+    const bool clicked = sel && ui.use_click(); \
+    if (clicked) {                              \
+      action(fstr, ##V);                        \
+      if (ui.screen_changed) return true;       \
+    }                                           \
+    if (ui.should_draw()) draw(sel, row, fstr, ##V); \
+    return clicked;                             \
+  }while(0)
+
+bool MenuItem_back::item(const bool sel, const uint8_t row, FSTR_P const fstr) { MENU_ITEM_BODY(); }
+bool MenuItem_submenu::item(const bool sel, const uint8_t row, FSTR_P const fstr, const screenFunc_t func) { MENU_ITEM_BODY(func); }
+bool MenuItem_function::item(const bool sel, const uint8_t row, FSTR_P const fstr, const menuAction_t func) { MENU_ITEM_BODY(func); }
+bool MenuItem_gcode::item(const bool sel, const uint8_t row, FSTR_P const fstr, FSTR_P const fgcode) { MENU_ITEM_BODY(fgcode); }
+bool MenuItem_command::item(const bool sel, const uint8_t row, FSTR_P const fstr, FSTR_P const fgcode) { MENU_ITEM_BODY(fgcode); }
+bool MenuItem_bool::item(const bool sel, const uint8_t row, FSTR_P const fstr, bool * const ptr, const screenFunc_t callbackFunc/*=nullptr*/) { MENU_ITEM_BODY(ptr, callbackFunc); }
+
+// An edit item on the current line: go to its edit screen on a click, otherwise draw it
+bool MenuEditItemBase::item(const edit_type_t * const ptype, const bool sel, const uint8_t row, FSTR_P const fstr,
+  void * const ptr, const int32_t minv, const int32_t maxv, const screenFunc_t callback, const bool live
+) {
+  edit_type_t type;
+  memcpy_P(&type, ptype, sizeof(type));
+  if (sel && ui.use_click()) {
+    goto_edit_screen(
+        fstr                        // Edit label
+      , ptr                         // Edit value pointer
+      , minv                        // Encoder min
+      , maxv - minv                 // Encoder max
+      OPTARG(TFT_COLOR_UI, intptr_t(type.to_string)) // Value-to-string conversion function
+      OPTARG(TFT_COLOR_TOUCH, type.step)             // Encoder units per displayed unit
+      , type.value_enc(ptr) - minv  // Initial encoder value
+      , type.edit_screen            // Edit screen function
+      , callback                    // Callback after edit
+      , live                        // Flag to callback during editing
+    );
+    return true;
+  }
+  if (ui.should_draw()) draw(sel, row, fstr, type.value_str(ptr));
+  return false;
+}
+
 ////////////////////////////////////////////
 ///////////////// Menu Tree ////////////////
 ////////////////////////////////////////////
@@ -187,7 +233,7 @@ void MarlinUI::goto_screen(screenFunc_t screen, const uint16_t encoder/*=0*/, co
 
   TERN_(IS_DWIN_MARLINUI, did_first_redraw = false);
 
-  TERN_(HAS_TOUCH_BUTTONS, repeat_delay = BUTTON_DELAY_MENU);
+  TERN_(HAS_BUTTON_REPEAT, repeat_delay = BUTTON_DELAY_MENU);
 
   TERN_(SET_PROGRESS_PERCENT, progress_reset());
 
@@ -198,16 +244,16 @@ void MarlinUI::goto_screen(screenFunc_t screen, const uint16_t encoder/*=0*/, co
    *   - Move the Z axis
    */
   #if ALL(DOUBLECLICK_FOR_Z_BABYSTEPPING, BABYSTEPPING)
-    static millis_t doubleclick_expire_ms = 0;
+    static MTimeout24 doubleclick_timer;
     if (screen == menu_main) {
       if (on_status_screen())
-        doubleclick_expire_ms = millis() + DOUBLECLICK_MAX_INTERVAL;
+        doubleclick_timer.start(DOUBLECLICK_MAX_INTERVAL);
     }
     else if (
       screen == status_screen
       && currentScreen == menu_main
       && encoderPosition == 0
-      && PENDING(millis(), doubleclick_expire_ms)
+      && doubleclick_timer.pending()
     ) {
       if (BABYSTEP_ALLOWED())
         screen = TERN(BABYSTEP_ZPROBE_OFFSET, lcd_babystep_zoffset, lcd_babystep_z);

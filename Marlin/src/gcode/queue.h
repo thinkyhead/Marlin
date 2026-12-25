@@ -110,7 +110,18 @@ public:
   /**
    * Clear the Marlin command queue
    */
-  static void clear() { ring_buffer.clear(); }
+  static void clear() {
+    ring_buffer.clear();
+    TERN_(HAS_MEDIA_SUBCALLS, sd_subcall_pending = false);
+  }
+
+  #if HAS_MEDIA_SUBCALLS
+    /**
+     * Set when an M32 is read from SD. No more SD commands are read ahead
+     * until M32 runs, so the parent file's position is right after the M32.
+     */
+    static bool sd_subcall_pending;
+  #endif
 
   /**
    * Next Injected Command (PROGMEM) pointer. (nullptr == empty)
@@ -244,8 +255,7 @@ public:
      */
     static void report_buffer_statistics();
 
-    static uint8_t auto_buffer_report_interval;
-    static millis_t next_buffer_report_ms;
+    static MSeconds buffer_report_timer;
 
     public:
 
@@ -253,8 +263,7 @@ public:
 
     static void set_auto_report_interval(uint8_t v) {
       NOMORE(v, 60);
-      auto_buffer_report_interval = v;
-      next_buffer_report_ms = millis() + 1000UL * v;
+      buffer_report_timer.start(v);
     }
 
   #endif // BUFFER_MONITORING

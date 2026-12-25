@@ -220,6 +220,7 @@ uint32_t Planner::acceleration_long_cutoff;
 
 xyze_float_t Planner::previous_speed;
 float Planner::previous_nominal_speed;
+float Planner::dropped_mm;
 
 #if ENABLED(DISABLE_OTHER_EXTRUDERS)
   last_move_t Planner::extruder_last_move[E_STEPPERS] = { 0 };
@@ -1295,15 +1296,15 @@ void Planner::check_axes_activity() {
   #if HAS_DISABLE_AXES
     LOGICAL_AXIS_CODE(
       if (TERN0(DISABLE_E, !axis_active.e)) stepper.disable_e_steppers(),
-      if (TERN0(DISABLE_X, !axis_active.x)) stepper.disable_axis(X_AXIS),
-      if (TERN0(DISABLE_Y, !axis_active.y)) stepper.disable_axis(Y_AXIS),
-      if (TERN0(DISABLE_Z, !axis_active.z)) stepper.disable_axis(Z_AXIS),
-      if (TERN0(DISABLE_I, !axis_active.i)) stepper.disable_axis(I_AXIS),
-      if (TERN0(DISABLE_J, !axis_active.j)) stepper.disable_axis(J_AXIS),
-      if (TERN0(DISABLE_K, !axis_active.k)) stepper.disable_axis(K_AXIS),
-      if (TERN0(DISABLE_U, !axis_active.u)) stepper.disable_axis(U_AXIS),
-      if (TERN0(DISABLE_V, !axis_active.v)) stepper.disable_axis(V_AXIS),
-      if (TERN0(DISABLE_W, !axis_active.w)) stepper.disable_axis(W_AXIS)
+      if (TERN0(DISABLE_X, !axis_active.x)) stepper.disable_axis(X_AXIS, true),
+      if (TERN0(DISABLE_Y, !axis_active.y)) stepper.disable_axis(Y_AXIS, true),
+      if (TERN0(DISABLE_Z, !axis_active.z)) stepper.disable_axis(Z_AXIS, true),
+      if (TERN0(DISABLE_I, !axis_active.i)) stepper.disable_axis(I_AXIS, true),
+      if (TERN0(DISABLE_J, !axis_active.j)) stepper.disable_axis(J_AXIS, true),
+      if (TERN0(DISABLE_K, !axis_active.k)) stepper.disable_axis(K_AXIS, true),
+      if (TERN0(DISABLE_U, !axis_active.u)) stepper.disable_axis(U_AXIS, true),
+      if (TERN0(DISABLE_V, !axis_active.v)) stepper.disable_axis(V_AXIS, true),
+      if (TERN0(DISABLE_W, !axis_active.w)) stepper.disable_axis(W_AXIS, true)
     );
   #endif
 
@@ -1316,7 +1317,7 @@ void Planner::check_axes_activity() {
     #if FAN_KICKSTART_TIME
       FANS_LOOP(i) if (fans[i].kicking) fans_need_update = true;
     #endif
-    if (fans_need_update) Fan::sync_speeds();
+    if (fans_need_update) Fan::sync_speeds<true>();
   #endif
 
   // Update hotend temperature based on extruder speed
@@ -1545,6 +1546,10 @@ void Planner::quick_stop() {
 
   // Make sure to drop any attempt of queuing moves for 1 second
   cleaning_buffer_counter = TEMP_TIMER_FREQUENCY;
+
+  // The dropped blocks may hold the M107 that turns a fan-header laser off,
+  // so the beam would stay on with the head stopped. Turn it off here.
+  TERN_(LASER_SYNCHRONOUS_M106_M107, Fan::laser_off());
 
   // Reenable Stepper ISR
   if (was_enabled) stepper.wake_up();
@@ -2035,9 +2040,14 @@ bool Planner::_populate_block(
   }
   else {
     // Use a provided move length (e.g., always provided by Kinematic robots)
-    if (/* ANY(DELTA, IS_SCARA, TPARA) || */ hints.millimeters)
-      block->millimeters = hints.millimeters;
+    if (/* ANY(DELTA, IS_SCARA, TPARA) || */ hints.millimeters) {
+      // Add the length of any preceding segments dropped as too short, since
+      // the planner position wasn't advanced, so this block covers them too.
+      block->millimeters = hints.millimeters + dropped_mm;
+      dropped_mm = 0;
+    }
     else {
+      dropped_mm = 0; // Any dropped distance is included below
       // Calculate move length from axis positions
       const xyze_pos_t displacement = LOGICAL_AXIS_ARRAY(
         dist_mm.e,
@@ -2078,7 +2088,11 @@ bool Planner::_populate_block(
   );
 
   // Bail if this is a "zero-length" block
-  if (block->step_event_count < MIN_STEPS_PER_SEGMENT) return false;
+  if (block->step_event_count < MIN_STEPS_PER_SEGMENT) {
+    // Remember the length of a dropped segment. The next block will cover it.
+    dropped_mm += hints.millimeters;
+    return false;
+  }
 
   E_TERN_(block->extruder = extruder);
 
@@ -3165,6 +3179,7 @@ void Planner::set_machine_position_mm(const abce_pos_t &abce) {
   if (TERN0(FT_MOTION, ftMotion.cfg.active)) synchronize();
 
   TERN_(DISTINCT_E_FACTORS, last_extruder = motion.extruder);
+  dropped_mm = 0;
   TERN_(HAS_POSITION_FLOAT, position_float = abce);
   position.set(
     LOGICAL_AXIS_LIST(

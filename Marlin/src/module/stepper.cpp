@@ -607,19 +607,26 @@ void Stepper::enable_axis(const AxisEnum axis) {
   TERN_(EXTENSIBLE_UI, ExtUI::onAxisEnabled(ExtUI::axis_to_axis_t(axis)));
 }
 
-// Power off the given axis stepper(s) and apply side-effects (e.g., mark the axis untrusted)
-static void _disable_axis_steppers(const AxisEnum axis) {
-  #define _CASE_DISABLE(N) case N##_AXIS: DISABLE_AXIS_##N(); break;
+/**
+ * Power off the given axis stepper(s).
+ * Unless power_only is set, apply the side-effects of losing power (e.g., mark the axis untrusted).
+ * These are applied even if SOFTWARE_DRIVER_ENABLE says the axis was already powered off by power_only.
+ */
+static void _disable_axis_steppers(const AxisEnum axis, const bool power_only) {
+  #define _CASE_POWER_OFF(N) case N##_AXIS: POWER_OFF_AXIS_##N(); break;
   switch (axis) {
-    MAIN_AXIS_MAP(_CASE_DISABLE)
+    MAIN_AXIS_MAP(_CASE_POWER_OFF)
     default: break;
   }
+  if (power_only) return;
+  motion.set_axis_untrusted(axis);
+  TERN_(HAS_Z_AXIS, if (axis == Z_AXIS) Z_POWER_LOST());
   TERN_(EXTENSIBLE_UI, ExtUI::onAxisDisabled(ExtUI::axis_to_axis_t(axis)));
 }
 
 // Axes sharing a just-disabled ENA pin are also powered off, so apply their side-effects too
-static void _disable_overlapping_axes(const ena_mask_t overlap) {
-  if (any_enable_overlap()) LOOP_NUM_AXES(a) if (TEST(overlap, a)) _disable_axis_steppers(AxisEnum(a));
+static void _disable_overlapping_axes(const ena_mask_t overlap, const bool power_only=false) {
+  if (any_enable_overlap()) LOOP_NUM_AXES(a) if (TEST(overlap, a)) _disable_axis_steppers(AxisEnum(a), power_only);
 }
 
 /**
@@ -636,8 +643,12 @@ static void _disable_overlapping_axes(const ena_mask_t overlap) {
  *       So we'd need to power off the off axis, then power on the on axis (for a microsecond).
  *       A global solution would keep a usage count when enabling or disabling a stepper, but this partially
  *       defeats the purpose of an on/off mask.
+ *
+ * @param axis        The axis to disable
+ * @param power_only  Just cut power, keeping the axis position (DISABLE_[XYZ...] between moves).
+ *                    Otherwise the axis position is no longer trusted (idle timeout, M18/M84).
  */
-bool Stepper::disable_axis(const AxisEnum axis) {
+bool Stepper::disable_axis(const AxisEnum axis, const bool power_only/*=false*/) {
   mark_axis_disabled(axis);
 
   // This scheme prevents shared steppers being disabled. It should consider several axes at once
@@ -647,8 +658,8 @@ bool Stepper::disable_axis(const AxisEnum axis) {
   // toggle the ENA state that they all share.
   const bool can_disable = can_axis_disable(axis);
   if (can_disable) {
-    _disable_axis_steppers(axis);
-    _disable_overlapping_axes(enable_overlap[INDEX_OF_AXIS(axis)]);
+    _disable_axis_steppers(axis, power_only);
+    _disable_overlapping_axes(enable_overlap[INDEX_OF_AXIS(axis)], power_only);
   }
 
   return can_disable;
@@ -658,7 +669,9 @@ bool Stepper::disable_axis(const AxisEnum axis) {
 
   hal_timer_t Stepper::resonance_block_phase_isr() {
 
-    #if DISABLED(OLD_ADAPTIVE_MULTISTEPPING) && MULTISTEPPING_LIMIT > 1
+    // I2S has no stepper timer to time the ISR
+    #if DISABLED(I2S_STEPPER_STREAM) \
+      && (DISABLED(OLD_ADAPTIVE_MULTISTEPPING) && MULTISTEPPING_LIMIT > 1)
       const hal_timer_t time_spent = HAL_timer_get_count(MF_TIMER_STEP);
       if (steps_per_isr > 1 && time_spent_out_isr >= time_spent_in_isr + time_spent)
         steps_per_isr >>= 1;
@@ -672,26 +685,21 @@ bool Stepper::disable_axis(const AxisEnum axis) {
 
     // Generate a new block or abort if there are no more blocks to execute
     if ((current_block = rtg.generate_resonance_block())) {
-      // Apply direction
-      DIR_WAIT_BEFORE();
-
+      // Apply direction, keeping last_direction_bits up to date for the moves that follow
       const uint8_t axis = rtg.rt_params.axis;
       const bool fwd = current_block->direction_bits[axis];
-      switch (axis) {
-        #if CORE_IS_XY
-          case CORE_AXIS_1:
-          case CORE_AXIS_2: {
-            const int8_t d = fwd ? 1 : -1;
-            const bool b_fwd = CORESIGN(axis == CORE_AXIS_1 ? d : -d) >= 0;
-            X_APPLY_DIR(fwd, false);
-            Y_APPLY_DIR(b_fwd, false);
-          }
-        #else
-          case X_AXIS: X_APPLY_DIR(fwd, false); break;
-          case Y_AXIS: Y_APPLY_DIR(fwd, false); break;
-        #endif
-        case Z_AXIS: Z_APPLY_DIR(fwd, false); break;
-      }
+      AxisBits dir_bits = last_direction_bits;
+      #if CORE_IS_XY
+        if (axis == CORE_AXIS_1 || axis == CORE_AXIS_2) {
+          const int8_t d = fwd ? 1 : -1;
+          dir_bits[X_AXIS] = fwd;
+          dir_bits[Y_AXIS] = CORESIGN(axis == CORE_AXIS_1 ? d : -d) >= 0;
+        }
+        else
+      #endif
+          dir_bits[axis] = fwd;
+
+      if (dir_bits != last_direction_bits) set_directions(dir_bits);
 
       step_event_count = current_block->step_event_count;
       step_events_completed = 0;
@@ -736,7 +744,7 @@ bool Stepper::disable_axis(const AxisEnum axis) {
     const uint8_t axis = rtg.rt_params.axis;
 
     #if CORE_IS_XY
-      if (axis == CORE_AXIS_1 || axis == CORE_AXIS_1) {
+      if (axis == CORE_AXIS_1 || axis == CORE_AXIS_2) {
         #if ISR_MULTI_STEPS
           CORE_RESONANCE_STEP_SEQUENCE();
           while (--events_to_do) {
@@ -2052,7 +2060,7 @@ void Stepper::isr() {
     #if ENABLED(SOFT_FEED_HOLD)
       if (frozen_state.triggered && frozen_state.solid) return;
     #elif ENABLED(FREEZE_FEATURE)
-      if (frozen_state.state == 0) return;
+      if (frozen_state.triggered) return;
     #endif
 
     // Count of pending loops and events for this iteration
@@ -2157,7 +2165,6 @@ void Stepper::isr() {
                    if ((VALUE) <  7) dm[_AXIS(AXIS)] = false; \
               else if ((VALUE) >  7) dm[_AXIS(AXIS)] = true;  \
               page_step_state.sd[_AXIS(AXIS)] = VALUE;        \
-              page_step_state.bd[_AXIS(AXIS)] += VALUE;       \
             }while(0)
 
             #define PAGE_PULSE_PREP(AXIS) do{ \
@@ -2178,7 +2185,7 @@ void Stepper::isr() {
                 PAGE_SEGMENT_UPDATE(X, low >> 4);
                 PAGE_SEGMENT_UPDATE(Y, low & 0xF);
                 PAGE_SEGMENT_UPDATE(Z, high >> 4);
-                PAGE_SEGMENT_UPDATE(E, high & 0xF);
+                TERN_(HAS_EXTRUDERS, PAGE_SEGMENT_UPDATE(E, high & 0xF));
 
                 if (dm != last_direction_bits) set_directions(dm);
 
@@ -2197,8 +2204,7 @@ void Stepper::isr() {
           #elif STEPPER_PAGE_FORMAT == SP_4x2_256
 
             #define PAGE_SEGMENT_UPDATE(AXIS, VALUE) \
-              page_step_state.sd[_AXIS(AXIS)] = VALUE; \
-              page_step_state.bd[_AXIS(AXIS)] += VALUE;
+              page_step_state.sd[_AXIS(AXIS)] = VALUE;
 
             #define PAGE_PULSE_PREP(AXIS) do{ \
               step_needed.set(_AXIS(AXIS), \
@@ -2215,7 +2221,7 @@ void Stepper::isr() {
                 PAGE_SEGMENT_UPDATE(X, (b >> 6) & 0x3);
                 PAGE_SEGMENT_UPDATE(Y, (b >> 4) & 0x3);
                 PAGE_SEGMENT_UPDATE(Z, (b >> 2) & 0x3);
-                PAGE_SEGMENT_UPDATE(E, (b >> 0) & 0x3);
+                TERN_(HAS_EXTRUDERS, PAGE_SEGMENT_UPDATE(E, (b >> 0) & 0x3));
               } break;
               default: break;
             }
@@ -2229,11 +2235,8 @@ void Stepper::isr() {
 
           #elif STEPPER_PAGE_FORMAT == SP_4x1_512
 
-            #define PAGE_PULSE_PREP(AXIS, NBIT) do{            \
-              step_needed.set(_AXIS(AXIS), TEST(steps, NBIT)); \
-              if (step_needed.test(_AXIS(AXIS)))               \
-                page_step_state.bd[_AXIS(AXIS)]++;             \
-            }while(0)
+            #define PAGE_PULSE_PREP(AXIS, NBIT) \
+              step_needed.set(_AXIS(AXIS), TEST(steps, NBIT))
 
             uint8_t steps = page_step_state.page[page_step_state.segment_idx >> 1];
             if (page_step_state.segment_idx & 0x1) steps >>= 4;
@@ -2241,7 +2244,7 @@ void Stepper::isr() {
             PAGE_PULSE_PREP(X, 3);
             PAGE_PULSE_PREP(Y, 2);
             PAGE_PULSE_PREP(Z, 1);
-            PAGE_PULSE_PREP(E, 0);
+            TERN_(HAS_EXTRUDERS, PAGE_PULSE_PREP(E, 0));
 
             page_step_state.segment_idx++;
 
@@ -2472,7 +2475,7 @@ void Stepper::isr() {
       #if MULTISTEPPING_LIMIT == 1
 
         // Just make sure the step rate is doable
-        NOMORE(step_rate, uint32_t(MAX_STEP_ISR_FREQUENCY_1X));
+        NOMORE(step_rate, max_step_isr_frequency_1x);
 
       #else
 
@@ -2630,23 +2633,6 @@ void Stepper::isr() {
     if (current_block) {
       // If current block is finished, reset pointer and finalize state
       if (step_events_completed >= step_event_count) {
-        #if ENABLED(DIRECT_STEPPING)
-          // Direct stepping is currently not ready for HAS_I_AXIS
-          #if STEPPER_PAGE_FORMAT == SP_4x4D_128
-            #define PAGE_SEGMENT_UPDATE_POS(AXIS) \
-              count_position[_AXIS(AXIS)] += page_step_state.bd[_AXIS(AXIS)] - 128 * 7;
-          #elif STEPPER_PAGE_FORMAT == SP_4x1_512 || STEPPER_PAGE_FORMAT == SP_4x2_256
-            #define PAGE_SEGMENT_UPDATE_POS(AXIS) \
-              count_position[_AXIS(AXIS)] += page_step_state.bd[_AXIS(AXIS)] * count_direction[_AXIS(AXIS)];
-          #endif
-
-          if (current_block->is_page()) {
-            PAGE_SEGMENT_UPDATE_POS(X);
-            PAGE_SEGMENT_UPDATE_POS(Y);
-            PAGE_SEGMENT_UPDATE_POS(Z);
-            PAGE_SEGMENT_UPDATE_POS(E);
-          }
-        #endif
         TERN_(HAS_FILAMENT_RUNOUT_DISTANCE, runout.block_completed(current_block));
         discard_current_block();
       }
@@ -2916,7 +2902,6 @@ void Stepper::isr() {
             page_step_state.segment_steps = 0;
             page_step_state.segment_idx = 0;
             page_step_state.page = page_manager.get_page(current_block->page_idx);
-            page_step_state.bd.reset();
 
             if (DirectStepping::Config::DIRECTIONAL)
               current_block->direction_bits = last_direction_bits;
@@ -4157,9 +4142,7 @@ void Stepper::report_positions() {
         cutter.apply_power(frozen_last_laser_power);  // Restore frozen laser power
     #endif
 
-    #if ENABLED(REALTIME_REPORTING_COMMANDS)
-      set_and_report_grblstate(state ? M_HOLD : M_RUNNING);
-    #endif
+  TERN_(FULL_REPORT_TO_HOST_FEATURE, set_and_report_grblstate(state ? M_HOLD : M_RUNNING));
   }
 
   void Stepper::check_frozen_time(uint32_t &step_rate) {
