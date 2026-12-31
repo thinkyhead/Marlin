@@ -3743,15 +3743,9 @@
    */
   #define SENSORLESS_HOMING   // StallGuard capable drivers only
   #if ENABLED(SENSORLESS_HOMING)
-    #define STALLGUARD_TUNING   // M49 StallGuard tuning (Cartesian X / Y only)
-  #endif
-  #if ENABLED(SENSORLESS_HOMING)
-  #endif
-
-  #if ENABLED(SENSORLESS_HOMING)
-    //#define STALLGUARD_TUNING         // Enable M921 and M49 to tune StallGuard sensitivity
+    #define STALLGUARD_TUNING         // Enable M921 and M49 to tune StallGuard sensitivity
     #if ALL(HAS_MARLINUI_MENU, STALLGUARD_TUNING)
-      //#define STALLGUARD_TUNING_MENU  // Add menu items to tune StallGuard sensitivity
+      #define STALLGUARD_TUNING_MENU  // Add menu items to tune StallGuard sensitivity
     #endif
   #endif
 
