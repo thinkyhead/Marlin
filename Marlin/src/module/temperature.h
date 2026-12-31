@@ -290,12 +290,16 @@ typedef struct { float p, i, d, c, f; } raw_pidcf_t;
       }
   };
 
+#endif // PIDTEMP
+
+#if ALL(PIDTEMP, PID_FAN_SCALING)
+
+  // The fan scaling values may be non-integer, so they can't be template arguments
+
   // @brief Fan scaled PID, this class implements the get_fan_scale_output() method
   // @tparam MIN_POW @see PID_t
   // @tparam MAX_POW @see PID_t
-  // @tparam SCALE_MIN_SPEED parameter from Configuration_adv.h
-  // @tparam SCALE_LIN_FACTOR parameter from Configuration_adv.h
-  template<int MIN_POW, int MAX_POW, int SCALE_MIN_SPEED, int SCALE_LIN_FACTOR>
+  template<int MIN_POW, int MAX_POW>
   struct PIDF_t : public PID_t<MIN_POW, MAX_POW> {
     private:
       using base = PID_t<MIN_POW, MAX_POW>;
@@ -310,15 +314,15 @@ typedef struct { float p, i, d, c, f; } raw_pidcf_t;
 
       float get_fan_scale_output(const uint8_t fan_speed) {
         work_f = 0;
-        if (fan_speed > SCALE_MIN_SPEED)
-          work_f = Kf + (SCALE_LIN_FACTOR) * fan_speed;
+        if (fan_speed > (PID_FAN_SCALING_MIN_SPEED))
+          work_f = Kf + float(PID_FAN_SCALING_LIN_FACTOR) * fan_speed;
 
         return work_f;
       }
   };
 
   // @brief Inherits PID and PIDC - can't use proper diamond inheritance w/o virtual
-  template<int MIN_POW, int MAX_POW, int LPQ_ARR_SZ, int SCALE_MIN_SPEED, int SCALE_LIN_FACTOR>
+  template<int MIN_POW, int MAX_POW, int LPQ_ARR_SZ>
   struct PIDCF_t : public PIDC_t<MIN_POW, MAX_POW, LPQ_ARR_SZ> {
     private:
       using base = PID_t<MIN_POW, MAX_POW>;
@@ -338,7 +342,7 @@ typedef struct { float p, i, d, c, f; } raw_pidcf_t;
       void reset() { cPID::reset(); }
 
       float get_fan_scale_output(const uint8_t fan_speed) {
-        work_f = fan_speed > (SCALE_MIN_SPEED) ? Kf + (SCALE_LIN_FACTOR) * fan_speed : 0;
+        work_f = fan_speed > (PID_FAN_SCALING_MIN_SPEED) ? Kf + float(PID_FAN_SCALING_LIN_FACTOR) * fan_speed : 0;
         return work_f;
       }
       float get_extrusion_scale_output(const bool is_active, const int32_t e_position, const float e_mm_per_step, const int16_t lpq_len) {
@@ -346,13 +350,17 @@ typedef struct { float p, i, d, c, f; } raw_pidcf_t;
       }
   };
 
+#endif // PIDTEMP && PID_FAN_SCALING
+
+#if ENABLED(PIDTEMP)
+
   typedef
     #if ALL(PID_EXTRUSION_SCALING, PID_FAN_SCALING)
-      PIDCF_t<MIN_POWER, PID_MAX, LPQ_MAX_LEN, PID_FAN_SCALING_MIN_SPEED, PID_FAN_SCALING_LIN_FACTOR>
+      PIDCF_t<MIN_POWER, PID_MAX, LPQ_MAX_LEN>
     #elif ENABLED(PID_EXTRUSION_SCALING)
       PIDC_t<MIN_POWER, PID_MAX, LPQ_MAX_LEN>
     #elif ENABLED(PID_FAN_SCALING)
-      PIDF_t<MIN_POWER, PID_MAX, PID_FAN_SCALING_MIN_SPEED, PID_FAN_SCALING_LIN_FACTOR>
+      PIDF_t<MIN_POWER, PID_MAX>
     #else
       PID_t<MIN_POWER, PID_MAX>
     #endif
@@ -1121,7 +1129,9 @@ class Temperature {
 
       static bool wait_for_bed(const bool no_wait_for_cooling=true
         OPTARG(G26_CLICK_CAN_CANCEL, const bool click_to_cancel=false)
-      );
+      ) {
+        return wait_for_heater(H_BED, no_wait_for_cooling OPTARG(G26_CLICK_CAN_CANCEL, click_to_cancel));
+      }
 
       static void wait_for_bed_heating();
 
@@ -1140,6 +1150,11 @@ class Temperature {
       #if HAS_HEATED_BED
         static bool bed_settled(const uint16_t secs) { return temp_bed.settled(now_sec(), secs); }
       #endif
+
+      // Wait for a hotend (H_E0, H_E1, ...) or the bed (H_BED). Used by wait_for_hotend and wait_for_bed.
+      static bool wait_for_heater(const heater_id_t heater_id, const bool no_wait_for_cooling
+        OPTARG(G26_CLICK_CAN_CANCEL, const bool click_to_cancel)
+      );
 
       // Heaters to wait for: hotend 'e' is bit 'e', and the bed is HEATERS_BED
       static constexpr uint16_t HEATERS_BED = _BV(8);
@@ -1266,6 +1281,10 @@ class Temperature {
        */
       static bool auto_job_over_threshold();
       static void auto_job_check_timer(const bool can_start, const bool can_stop);
+    #endif
+
+    #if HAS_ADS1115
+      static void update_ads1115();
     #endif
 
     #if ENABLED(TEMP_TUNING_MAINTAIN_FAN)
@@ -1518,6 +1537,12 @@ class Temperature {
         #if ENABLED(THERMAL_PROTECTION_VARIANCE_MONITOR)
           MTimeout24 variance_timer; // Variance window. Not running until the first window starts.
           celsius_float_t last_temp = 0.0, variance = 0.0;
+        #endif
+        #if ENABLED(THERMAL_PROTECTION_STUCK_HEATER)
+          millis_t stuck_timer = 0;
+          celsius_float_t stuck_low = 0.0;  // Lowest temperature seen while the heater is off (0 = not watching)
+          bool heater_stuck(const celsius_float_t current, const heater_id_t heater_id);
+          void reset_stuck() { stuck_low = 0; stuck_timer = 0; }
         #endif
         void run(const celsius_float_t current, const celsius_float_t target, const heater_id_t heater_id, const uint16_t period_seconds, const celsius_float_t hysteresis_degc);
       } tr_state_machine_t;
