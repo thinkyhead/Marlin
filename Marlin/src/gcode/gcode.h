@@ -115,6 +115,7 @@
  * M43  - Display pin status, watch pins for changes, watch endstops & toggle LED, Z servo probe test, toggle pins (Requires PINS_DEBUGGING)
  * M48  - Measure Z Probe repeatability: M48 P<points> X<pos> Y<pos> V<level> E<engage> L<legs> S<chizoid>. (Requires Z_MIN_PROBE_REPEATABILITY_TEST)
  *
+ * M49  - Measure StallGuard load and recommend an M914 threshold: M49 X|Y D<mm> R<mm> B<mm> P<passes> C<contacts> V<verify> S A. (Requires STALLGUARD_TUNING, EMERGENCY_PARSER, Cartesian)
  * M73  - Set the progress percentage. (Requires SET_PROGRESS_MANUALLY)
  * M75  - Start the print job timer.
  * M76  - Pause the print job timer.
@@ -339,6 +340,7 @@
  * M919 - Set / Report motor Chopper Times (time_off, hysteresis_end, hysteresis_start) using axis codes XYZE, etc.
  *        If no parameters are given, report. (Requires *_DRIVER_TYPE TMC(2130|2160|5130|5160|2208|2209|2240|2660))
  * M920 - Set Homing Current. (Requires distinct *_CURRENT_HOME settings)
+ * M921 - TMC stepper driver stallguard tuning. (Requires STALLGUARD_TUNING)
  * M936 - OTA update firmware. (Requires OTA_FIRMWARE_UPDATE)
  * M951 - Set Magnetic Parking Extruder parameters. (Requires MAGNETIC_PARKING_EXTRUDER)
  * M960 - Report CAN bus state. List CAN nodes running Klipper or Katapult. (Requires CAN_BUS)
@@ -755,6 +757,10 @@ private:
 
   #if DGUS_LCD_UI_SERMOON_V1 || ALL(CREALITY_RTS, HAS_MEDIA)
     static void M72();
+  #endif
+
+  #if HAS_STALLGUARD_LOAD_TUNING
+    static void M49();
   #endif
 
   #if ENABLED(SET_PROGRESS_MANUALLY)
@@ -1350,6 +1356,10 @@ private:
       static void M920();
       static void M920_report(const bool forReplay=true);
     #endif
+  #endif
+
+  #if ENABLED(STALLGUARD_TUNING)
+    static void M921();
   #endif
 
   #if HAS_MOTOR_CURRENT_SPI || HAS_MOTOR_CURRENT_PWM || HAS_MOTOR_CURRENT_I2C || HAS_MOTOR_CURRENT_DAC

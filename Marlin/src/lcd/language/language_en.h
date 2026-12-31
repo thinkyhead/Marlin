@@ -590,6 +590,16 @@ namespace LanguageNarrow_en {
   LSTR MSG_TMC_HOMING_THRS                = _UxGT("Sensorless Homing");
   LSTR MSG_TMC_STEPPING_MODE              = _UxGT("Stepping Mode");
   LSTR MSG_TMC_STEALTHCHOP                = _UxGT("StealthChop");
+  LSTR MSG_STALLGUARD_TUNING              = _UxGT("StallGuard Tuning");
+  LSTR MSG_STALLGUARD_TUNING_RUNNING      = _UxGT("SG Tuning in progress...");
+  LSTR MSG_STALLGUARD_TUNING_N            = _UxGT("@ axis StallGuard Tuning");
+  LSTR MSG_PROPOSED_FTM_SENSITIVITY_N     = _UxGT("@ axis FTM SG Threshold");
+  LSTR MSG_PROPOSED_STD_SENSITIVITY_N     = _UxGT("@ axis Std SG Threshold");
+  LSTR MSG_STD_SG_TUNING_FAILED           = _UxGT("Std failed");
+  LSTR MSG_FTM_SG_TUNING_FAILED           = _UxGT("FTM failed");
+  LSTR MSG_SAVE_FTM_SENSITIVITY_N         = _UxGT("Save @ axis FTM SG Threshold");
+  LSTR MSG_SAVE_STD_SENSITIVITY_N         = _UxGT("Save @ axis Std SG Threshold");
+  LSTR MSG_MOVE_WARNING                   = _UxGT("Park near the home end");
   LSTR MSG_SERVICE_RESET                  = _UxGT("Reset");
   LSTR MSG_SERVICE_IN                     = _UxGT(" in:");
   LSTR MSG_BACKLASH                       = _UxGT("Backlash");
@@ -801,6 +811,8 @@ namespace LanguageNarrow_en {
   LSTR MSG_XATC_DONE                      = _UxGT("X-Twist Wizard Done!");
   LSTR MSG_XATC_UPDATE_Z_OFFSET           = _UxGT("Update Z-Offset to ");
   LSTR MSG_SOUND                          = _UxGT("Sound");
+  LSTR MSG_TUNE_STALL_N                   = _UxGT("@ axis Load Tuning");
+  LSTR MSG_HOME_AND_TUNE                  = _UxGT("Home and tune");
   LSTR MSG_HDMI_SCREEN                    = _UxGT("HDMI Screen");
   LSTR MSG_TOP_LEFT                       = _UxGT("Touch Top Left");
   LSTR MSG_BOTTOM_LEFT                    = _UxGT("Touch Bottom Left");
