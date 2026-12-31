@@ -434,28 +434,6 @@
     // Keep in mind that some heaters heat up faster than others.
     //#define THERMAL_PROTECTION_VARIANCE_MONITOR_PERIOD 30  // (s) Override all watch periods
   #endif
-
-  /**
-   * Thermal Protection Stuck Heater Monitor - EXPERIMENTAL
-   * Kill the machine if a hotend or bed keeps heating up while it is turned off.
-   *
-   * A heater MOSFET or heater wire that fails "on" is otherwise only caught by MAXTEMP, at the very top
-   * of the temperature range. This feature watches every protected hotend and bed that has no target
-   * temperature (or has timed out) and halts the printer if its temperature rises more than the given
-   * amount above the lowest temperature seen while it was off, and stays there for the given period.
-   *
-   * Monitoring only starts above the given minimum temperature, so a heater warmed up by another nearby
-   * heater (e.g., a nozzle parked over a hot bed) shouldn't cause a false positive. Raise the minimum if
-   * it does. To also cut power on an error use PSU_CONTROL or a SUICIDE_PIN.
-   */
-  //#define THERMAL_PROTECTION_STUCK_HEATER
-  #if ENABLED(THERMAL_PROTECTION_STUCK_HEATER)
-    #define STUCK_HEATER_PERIOD      10   // (s) Time the temperature rise must persist
-    #define STUCK_HOTEND_MIN_TEMP   120   // (°C) Watch hotends above this temperature
-    #define STUCK_HOTEND_RISE        20   // (°C) Hotend rise above the lowest temperature seen while off
-    #define STUCK_BED_MIN_TEMP       50   // (°C) Watch the bed above this temperature
-    #define STUCK_BED_RISE           10   // (°C) Bed rise above the lowest temperature seen while off
-  #endif
 #endif
 
 #if ENABLED(PIDTEMP)
@@ -685,7 +663,7 @@
  * gets it spinning reliably for a short time before setting the requested speed.
  * (Does not work on Sanguinololu with FAN_SOFT_PWM.)
  */
-#define FAN_KICKSTART_TIME    100  // (ms)
+#define FAN_KICKSTART_TIME  100    // (ms)
 //#define FAN_KICKSTART_POWER 180  // 64-255
 //#define FAN_KICKSTART_LINEAR     // Set kickstart time linearly based on the speed, e.g., for 20% (51) it will be FAN_KICKSTART_TIME * 0.2.
                                    // Useful for quick speed up to low speed. Kickstart power must be set to 255.
@@ -1013,7 +991,7 @@
 #define HOMING_BACKOFF_POST_MM { 2, 2, 2 }    // (linear=mm, rotational=°) Backoff from endstops after homing
 //#define XY_COUNTERPART_BACKOFF_MM 0         // (mm) Backoff X after homing Y, and vice-versa
 
-//#define QUICK_HOME                          // If G28 contains XY do a diagonal move first
+#define QUICK_HOME                            // If G28 contains XY do a diagonal move first
 //#define HOME_Y_BEFORE_X                     // If G28 contains XY home Y before X
 //#define HOME_Z_FIRST                        // Home Z first. Requires a real endstop (not a probe).
 //#define CODEPENDENT_XY_HOMING               // If X/Y can't home without homing Y/X first
@@ -1229,7 +1207,7 @@
 
   //#define NO_STANDARD_MOTION                  // Disable the standard motion system entirely to save Flash and RAM
   #if DISABLED(NO_STANDARD_MOTION)
-    //#define FTM_HOME_AND_PROBE                // Use FT Motion for homing / probing. Disable if FT Motion breaks these functions.
+    #define FTM_HOME_AND_PROBE                  // Use FT Motion for homing / probing. Disable if FT Motion breaks these functions.
   #endif
 
   //#define FTM_DYNAMIC_FREQ                    // Enable for linear adjustment of XY shaping frequency according to Z or E
@@ -1270,7 +1248,7 @@
   #define FTM_SHAPING_ZETA_E            0.03f   // Assumed E damping ratio. Higher = less shaping. See marlinfw.org/docs/features/ft_motion.html#zeta
   #define FTM_SHAPING_V_TOL_E           0.05f   // Residual E vibration allowed (EI shapers only). See marlinfw.org/docs/features/ft_motion.html#vibration-tolerance
 
-  //#define FTM_SMOOTHING                       // Smoothing can reduce artifacts and make steppers quieter
+  #define FTM_SMOOTHING                         // Smoothing can reduce artifacts and make steppers quieter
                                                 // on sharp corners, but too much will round corners.
   #if ENABLED(FTM_SMOOTHING)
     #define FTM_MAX_SMOOTHING_TIME      0.10f   // (s) Maximum smoothing time. Higher values consume more RAM.
@@ -1278,7 +1256,7 @@
     #define FTM_SMOOTHING_TIME_X        0.00f   // (s) Smoothing time for X axis. Zero means disabled.
     #define FTM_SMOOTHING_TIME_Y        0.00f   // (s) Smoothing time for Y axis
     #define FTM_SMOOTHING_TIME_Z        0.00f   // (s) Smoothing time for Z axis
-    #define FTM_SMOOTHING_TIME_E        0.02f   // (s) Smoothing time for E axis. Prevents noise/skipping from LA by
+    #define FTM_SMOOTHING_TIME_E        0.007f  // (s) Smoothing time for E axis. Prevents noise/skipping from LA by
                                                 //     smoothing acceleration peaks, which may also smooth curved surfaces.
   #endif
 
@@ -1360,11 +1338,11 @@
 //#define INPUT_SHAPING_Z
 #if ANY(INPUT_SHAPING_X, INPUT_SHAPING_Y, INPUT_SHAPING_Z)
   #if ENABLED(INPUT_SHAPING_X)
-    #define SHAPING_FREQ_X   0.0        // (Hz) The default dominant resonant frequency on the X axis.
+    #define SHAPING_FREQ_X  37.0        // (Hz) The default dominant resonant frequency on the X axis.
     #define SHAPING_ZETA_X   0.15       // Assumed X damping ratio (0=undamped, 1=critical). Higher = less shaping. marlinfw.org/docs/features/ft_motion.html#zeta
   #endif
   #if ENABLED(INPUT_SHAPING_Y)
-    #define SHAPING_FREQ_Y   0.0        // (Hz) The default dominant resonant frequency on the Y axis.
+    #define SHAPING_FREQ_Y  37.0        // (Hz) The default dominant resonant frequency on the Y axis.
     #define SHAPING_ZETA_Y   0.15       // Assumed Y damping ratio (0=undamped, 1=critical). Higher = less shaping. marlinfw.org/docs/features/ft_motion.html#zeta
   #endif
   #if ENABLED(INPUT_SHAPING_Z)
@@ -1377,7 +1355,7 @@
 #endif
 
 #if ANY(INPUT_SHAPING_X, INPUT_SHAPING_Y, INPUT_SHAPING_Z, FTM_SHAPER_ZV, FTM_SHAPER_ZVD, FTM_SHAPER_ZVDD, FTM_SHAPER_ZVDDD, FTM_SHAPER_EI, FTM_SHAPER_2HEI, FTM_SHAPER_3HEI, FTM_SHAPER_MZV)
-  //#define RESONANCE_TEST              // Sine sweep motion for resonance study
+  #define RESONANCE_TEST                // Sine sweep motion for resonance study
 #endif
 
 // @section motion
@@ -1635,7 +1613,7 @@
  * Switch with 'Main Menu > HDMI Screen', 'M257 S1', or a double-click on the Status Screen
  * (when not used for babystepping or moving Z). Return with a click of the knob or 'M257 S0'.
  */
-//#define TFT_HDMI_SWITCH
+#define TFT_HDMI_SWITCH
 
 // Turn off the display blinking that warns about possible accuracy reduction
 //#define DISABLE_REDUCED_ACCURACY_WARNING
@@ -1803,7 +1781,7 @@
   #endif
 
   // The timeout to return to the status screen from sub-menus
-  //#define LCD_TIMEOUT_TO_STATUS 15000   // (ms)
+  #define LCD_TIMEOUT_TO_STATUS 60000     // (ms)
 
   // Scroll a longer status message into view
   #define STATUS_MESSAGE_SCROLLING
@@ -1922,7 +1900,7 @@
   #define SD_PROCEDURE_DEPTH 1              // Increase if you need more nested M32 calls
 
   #define SD_FINISHED_STEPPERRELEASE true   // Disable steppers when SD Print is finished
-  #define SD_FINISHED_RELEASECOMMAND "M84XYE" // Use "M84XYE" to keep Z enabled so your bed stays in place
+  #define SD_FINISHED_RELEASECOMMAND "M84XYE"  // Use "M84XYE" to keep Z enabled so your bed stays in place
 
   // Reverse SD sort to show "more recent" files first, according to the card's FAT.
   // Since the FAT gets out of order with usage, SDCARD_SORT_ALPHA is recommended.
@@ -2471,7 +2449,7 @@
  * Display Sleep
  * Enable this option to save energy and prevent OLED pixel burn-in.
  */
-#define DISPLAY_SLEEP_MINUTES   2       // (minutes) Timeout before turning off the screen
+#define DISPLAY_SLEEP_MINUTES 2         // (minutes) Timeout before turning off the screen
 
 /**
  * LCD Backlight Timeout
@@ -2521,7 +2499,7 @@
 #if ENABLED(BABYSTEPPING)
   #define EP_BABYSTEPPING                   // M293/M294 babystepping with EMERGENCY_PARSER support
   //#define BABYSTEP_WITHOUT_HOMING
-  #define BABYSTEP_ALWAYS_AVAILABLE         // Allow babystepping at all times (not just during movement)
+  //#define BABYSTEP_ALWAYS_AVAILABLE       // Allow babystepping at all times (not just during movement)
   //#define BABYSTEP_XY                     // Also enable X/Y Babystepping. Not supported on DELTA!
   //#define BABYSTEP_INVERT_Z               // Enable if Z babysteps should go the other way
   #define BABYSTEP_MILLIMETER_UNITS         // Specify BABYSTEP_MULTIPLICATOR_(XY|Z) in mm instead of micro-steps
@@ -3752,6 +3730,11 @@
    * @section tmc/stallguard
    */
   #define SENSORLESS_HOMING   // StallGuard capable drivers only
+  #if ENABLED(SENSORLESS_HOMING)
+    #define STALLGUARD_TUNING   // M49 StallGuard tuning (Cartesian X / Y only)
+  #endif
+  #if ENABLED(SENSORLESS_HOMING)
+  #endif
 
   #if ANY(SENSORLESS_HOMING, SENSORLESS_PROBING)
     // TMC2209, TMC2240: 0...255. Others: -64...63
@@ -3771,11 +3754,11 @@
     //#define W_STALL_SENSITIVITY  8
     //#define SPI_ENDSTOPS              // TMC2130, TMC2240, and TMC5160
     #define IMPROVE_HOMING_RELIABILITY
-    //#define SENSORLESS_STALLGUARD_DELAY   0 // (ms) Delay to allow drivers to settle
+    #define SENSORLESS_STALLGUARD_DELAY 250 // (ms) Delay to allow drivers to settle
 
     #if HAS_MARLINUI_MENU
       // Convenient homing menu items next to Sensorless Homing edit items
-      //#define SENSORLESS_HOMING_TEST_MENU_ITEMS
+      #define SENSORLESS_HOMING_TEST_MENU_ITEMS
     #endif
 
   #endif // SENSORLESS_HOMING || SENSORLESS_PROBING
@@ -3803,7 +3786,7 @@
    * Enable M122 debugging command for TMC stepper drivers.
    * M122 S0/1 will enable continuous reporting.
    */
-  //#define TMC_DEBUG
+  #define TMC_DEBUG
 
   /**
    * You can set your own advanced settings by filling in predefined functions.
@@ -4547,10 +4530,10 @@
   //#define HOST_PAUSE_M76                // Tell the host to pause in response to M76
   #define HOST_PROMPT_SUPPORT             // Initiate host prompts to get user feedback
   #if ENABLED(HOST_PROMPT_SUPPORT)
-    #define HOST_STATUS_NOTIFICATIONS     // Send some status messages to the host as notifications
+    //#define HOST_STATUS_NOTIFICATIONS   // Send some status messages to the host as notifications
   #endif
-  #define HOST_START_MENU_ITEM            // Add a menu item that tells the host to start
-  #define HOST_SHUTDOWN_MENU_ITEM         // Add a menu item that tells the host to shut down
+  //#define HOST_START_MENU_ITEM          // Add a menu item that tells the host to start
+  //#define HOST_SHUTDOWN_MENU_ITEM       // Add a menu item that tells the host to shut down
 #endif
 
 // @section extras
@@ -4824,14 +4807,8 @@
      *   M587                       ; Report the current network
      *   M587 S"MyNetwork" P"pass"  ; Join a network (needs GCODE_QUOTED_STRINGS)
      *   M587 A1                    ; Host an access point instead
-     *
-     * G-code ends a line at the first '*', so a network name or password that
-     * contains one can't be set with M587. Use WIFI_SSID / WIFI_PWD for those.
      */
     //#define MKS_WIFI_AP_MODE      // Host WIFI_SSID as an access point instead of joining it
-    //#define MKS_WIFI_SHOW_MAC     // Show the module's MAC address in M587 and the LCD info screen.
-                                    // Needs module firmware that reports it, from the link above.
-    //#define MKS_WIFI_INFO_TIMEOUT 60000 // (ms) Time the "WiFi Module" info screen stays open. Default: LCD_TIMEOUT_TO_STATUS
 
   #else
     /**

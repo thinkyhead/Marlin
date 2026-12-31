@@ -156,6 +156,13 @@
   #define CAN_BITRATE 1000000 // (bits/s) All nodes must agree. Klipper's default is 1000000.
 #endif
 
+// Enable CAN bus support and protocol
+//#define CAN_HOST
+//#define CAN_TOOLHEAD
+#if ANY(CAN_HOST, CAN_TOOLHEAD)
+  //#define CAN_DEBUG
+#endif
+
 // Enable the Bluetooth serial interface on AT90USB devices
 //#define BLUETOOTH
 
@@ -721,7 +728,7 @@
 #if ENABLED(BX_ALL_METAL_HOTEND)
   #define HEATER_0_MAXTEMP 285 // 270 + 15
 #else
-  #define HEATER_0_MAXTEMP 265 // 250 + 15
+#define HEATER_0_MAXTEMP 265   // 250 + 15
 #endif
 #define HEATER_1_MAXTEMP 275
 #define HEATER_2_MAXTEMP 275
@@ -875,7 +882,8 @@
                               // Get the power from the temperature report ('M105' => B@:nnn) and try P*2-20 to P*2-10.
   //#define PID_BED_DEBUG     // Print Bed PID debug data to the serial port. Use 'M303 D' to enable/disable.
 
-  // BIQU BX
+  // 120V 250W silicone heater into 4mm borosilicate (MendelMax 1.5+)
+  // from FOPDT model - kp=.39 Tp=405 Tdead=66, Tc set to 79.2, aggressive factor of .15 (vs .1, 1, 10)
   #define DEFAULT_BED_KP 121.74
   #define DEFAULT_BED_KI  23.77
   #define DEFAULT_BED_KD 415.57
@@ -1176,7 +1184,6 @@
   #define MIDDLE_DEAD_ZONE_R   0    // (mm)
 
   // Direction of elbow bend. 1 = right-handed (counterclockwise), -1 = left-handed (clockwise)
-  // This is the starting side. Homing sets it from the side of SCARA_HOME_PSI, and M665 D changes it.
   #define SCARA_ELBOW_DIR 1
 
   // This defines how shoulder movement affects the distal arm angle. Common values:
@@ -1190,19 +1197,6 @@
   // angles are calculated by inverse kinematics (note: M665 home offsets are still angles)
   #define SCARA_HOME_THETA   -40
   #define SCARA_HOME_PSI     160
-
-  // Range of each joint angle (degrees). Both ends of a range must be given. The arms are kept inside it, so it
-  // keeps them off the far side of their endstops and out of the base, the hub and their cables. The shoulder is
-  // measured counterclockwise from +X, in any window up to 360 degrees wide (it may go below -180 or above 180).
-  // The elbow is measured from the upper arm, so 0 is a straight arm, positive bends counterclockwise (and 180 is
-  // folded back); a range with both signs lets the elbow change sides (M665 D).
-  // The shoulder homes at one end of its range, so that end is SCARA_HOME_THETA: the minimum when X_HOME_DIR is
-  // negative, otherwise the maximum. The elbow's endstop is on its motor, which SCARA_CROSSTALK_FACTOR ties to the
-  // shoulder, so its range just has to hold SCARA_HOME_PSI.
-  //#define SCARA_THETA_MIN   -40
-  //#define SCARA_THETA_MAX   220
-  //#define SCARA_PSI_MIN     -20
-  //#define SCARA_PSI_MAX     160
 
   // Enable M360-M364 to calibrate SCARA angles
   //#define SCARA_CALIBRATION
@@ -1242,6 +1236,8 @@
   #define TPARA_TCP_OFFSET_X    27.0     // (mm) Tool flange: 27 (distance from pivot to bolt holes), extruder tool: 50.0,
   #define TPARA_TCP_OFFSET_Y     0.0     // (mm)
   #define TPARA_TCP_OFFSET_Z   -65.0     // (mm) Tool flange (bottom): -6 (caution as Z 0 posiion will crash second linkage to the floor, -35 is safe for testing with no tool), extruder tool (depends on extruder): -65.0
+
+  #define FEEDRATE_SCALING        // Convert XY feedrate from mm/s to degrees/s on the fly
 
   // Radius around the center where the arm cannot reach
   // For now use a hardcoded uniform limit, although it should be calculated, or fix a limit for each axis angle
@@ -1301,8 +1297,7 @@
   // Needed if the tool is not perfectly aligned to the center of the polar axis.
   #define POLAR_CENTER_OFFSET 0.0f          // (mm)
 
-  // Speed up moves that turn the table near its center, where it has to turn far for a short distance
-  #define POLAR_FEEDRATE_SCALING
+  #define FEEDRATE_SCALING                  // Convert XY feedrate from mm/s to degrees/s on the fly
 #endif
 
 //===========================================================================
@@ -1956,8 +1951,8 @@
 //#define W_ENABLE_ON LOW
 
 // Disable axis steppers immediately when they're not being stepped.
-// WARNING: When motors turn off there is a chance of losing position accuracy!
 // The axis must hold its position mechanically while unpowered. The position remains trusted.
+// WARNING: When motors turn off there is a chance of losing position accuracy!
 //#define DISABLE_X
 //#define DISABLE_Y
 //#define DISABLE_Z
@@ -2012,6 +2007,7 @@
                                       // You'll need this much clearance above Z_MAX_POS to avoid grinding.
 
 //#define Z_AFTER_HOMING         10   // (mm) Height to move to after homing (if Z was homed)
+                                      // If not set, Z only rises (if needed) to Z_CLEARANCE_FOR_HOMING.
 //#define XY_AFTER_HOMING { 10, 10 }  // (mm) Move to an XY position after homing (and raising Z)
 
 //#define EVENT_GCODE_AFTER_HOMING "M300 P440 S200"  // Commands to run after G28 (and move to XY_AFTER_HOMING)
@@ -2271,8 +2267,8 @@
  */
 //#define AUTO_BED_LEVELING_3POINT
 //#define AUTO_BED_LEVELING_LINEAR
-#define AUTO_BED_LEVELING_BILINEAR
-//#define AUTO_BED_LEVELING_UBL
+//#define AUTO_BED_LEVELING_BILINEAR
+#define AUTO_BED_LEVELING_UBL
 //#define MESH_BED_LEVELING
 
 /**
@@ -2459,7 +2455,7 @@
 //#define LCD_BED_TRAMMING
 
 #if ENABLED(LCD_BED_TRAMMING)
-  #define BED_TRAMMING_INSET_LFRB { 30, 30, 31, 30 } // (mm) Left, Front, Right, Back insets
+  #define BED_TRAMMING_INSET_LFRB { 30, 30, 30, 30 } // (mm) Left, Front, Right, Back insets
   #define BED_TRAMMING_HEIGHT      0.0        // (mm) Z height of nozzle at tramming points
   #define BED_TRAMMING_Z_HOP       4.0        // (mm) Z raise between tramming points
   //#define BED_TRAMMING_INCLUDE_CENTER       // Move to the center after the last corner
@@ -2657,7 +2653,7 @@
 //
 #define PREHEAT_1_LABEL       "PLA"
 #define PREHEAT_1_TEMP_HOTEND 200
-#define PREHEAT_1_TEMP_BED     60
+#define PREHEAT_1_TEMP_BED 60 // 70
 #define PREHEAT_1_TEMP_CHAMBER 35
 #define PREHEAT_1_FAN_SPEED     0 // Value from 0 to 255
 
@@ -3017,7 +3013,7 @@
 // Add individual axis homing items (Home X, Home Y, and Home Z) to the LCD menu.
 //
 #define INDIVIDUAL_AXIS_HOMING_MENU
-#define INDIVIDUAL_AXIS_HOMING_SUBMENU
+//#define INDIVIDUAL_AXIS_HOMING_SUBMENU
 
 //
 // SPEAKER/BUZZER
@@ -3575,6 +3571,11 @@
 //#define NEXTION_TFT
 
 //
+// PanelDue touch controller by Escher3D
+// https://escher3d.com/pages/order/products/product2.php
+//
+
+//
 // Elegoo Neptune 3 Pro / Plus / Max TJC Touch Screen
 // Requires a 6x6 (Pro), 7x7 (Plus), or 7x9 (Max) bilinear leveling grid.
 //
@@ -3751,7 +3752,7 @@
    * :['BLUE_MARLIN', 'BLACK_MARLIN', 'ANET_BLACK']
    */
   #define TFT_THEME BLACK_MARLIN
-  #define COLOR_BACKGROUND COLOR_DARK
+  #define COLOR_BACKGROUND COLOR_DARK // :['COLOR_BLACK', 'COLOR_DARK']
 
   //#define TFT_SHARED_IO   // I/O is shared between TFT display and other devices. Disable async data transfer.
 
@@ -3802,6 +3803,8 @@
 #if ENABLED(DWIN_CREALITY_LCD)
   //#define USE_STRING_HEADINGS       // Use string headings for Creality UI instead of images
   //#define USE_STRING_TITLES         // Use string titles for Creality UI instead of images
+
+  #define REVERSE_ENCODER_MENU_ITEM   // Enable menu item to toggle direction
 #endif
 
 //
@@ -3809,8 +3812,8 @@
 //
 #define TOUCH_SCREEN
 #if ENABLED(TOUCH_SCREEN)
-  #define BUTTON_DELAY_EDIT      50 // (ms) Button repeat delay for edit screens
-  #define BUTTON_DELAY_MENU     250 // (ms) Button repeat delay for menus
+  #define BUTTON_DELAY_EDIT     200 // (ms) Button repeat delay for edit screens
+  #define BUTTON_DELAY_MENU     500 // (ms) Button repeat delay for menus
 
   #if ANY(TFT_CLASSIC_UI, TFT_COLOR_UI)
     //#define NO_BACK_MENU_ITEM     // Don't display a top menu item to go back to the parent menu
@@ -3862,7 +3865,7 @@
  * which is not as annoying as with the hardware PWM. On the other hand, if this frequency
  * is too low, you should also increment SOFT_PWM_SCALE.
  */
-#define FAN_SOFT_PWM
+#define FAN_SOFT_PWM // Any question about this option??
 
 /**
  * Incrementing this by 1 will double the software PWM frequency, affecting heaters, and
@@ -3949,7 +3952,7 @@
   #define NEOPIXEL_TYPE           NEO_GRB // NEO_GRBW, NEO_RGBW, NEO_GRB, NEO_RBG, etc.
                                           // See https://github.com/adafruit/Adafruit_NeoPixel/blob/master/Adafruit_NeoPixel.h
   //#define NEOPIXEL_PIN                4 // LED driving pin
-  #define NEOPIXEL2_TYPE    NEOPIXEL_TYPE
+  #define NEOPIXEL2_TYPE  NEOPIXEL_TYPE
   //#define NEOPIXEL2_PIN               5
   #define NEOPIXEL_PIXELS               9 // Number of LEDs in the strip. (Longest strip when NEOPIXEL2_SEPARATE is disabled.)
   #define NEOPIXEL_IS_SEQUENTIAL          // Sequential display for temperature change - LED by LED. Disable to change all LEDs at once.
