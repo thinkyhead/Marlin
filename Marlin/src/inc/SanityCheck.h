@@ -3868,18 +3868,6 @@ static_assert(NUM_SERVOS <= NUM_SERVO_PLUGS, "NUM_SERVOS (or some servo index) i
   static_assert(_nphase < 8 || WITHIN(_vphase[8], -1, 1023), "TMC_HOME_PHASE.w must be between -1 and 1023.");
 #endif
 
-#if ENABLED(STALLGUARD_TUNING)
-  #if DISABLED(SENSORLESS_HOMING)
-    #error "STALLGUARD_TUNING requires SENSORLESS_HOMING."
-  #elif !X_SENSORLESS && !Y_SENSORLESS
-    #error "STALLGUARD_TUNING requires X_STALL_SENSITIVITY or Y_STALL_SENSITIVITY and a StallGuard driver on X or Y."
-  #elif ANY(IS_KINEMATIC, IS_CORE, MARKFORGED_XY, MARKFORGED_YX, DUAL_X_CARRIAGE)
-    #error "STALLGUARD_TUNING requires Cartesian kinematics without DUAL_X_CARRIAGE."
-  #elif DISABLED(EMERGENCY_PARSER)
-    #error "STALLGUARD_TUNING requires EMERGENCY_PARSER so M410 and M112 work during the test."
-  #endif
-#endif
-
 #if ENABLED(SENSORLESS_HOMING)
   // Require STEALTHCHOP for SENSORLESS_HOMING on DELTA as the transition from spreadCycle to stealthChop
   // is necessary in order to reset the stallGuard indication between the initial movement of all three
