@@ -808,6 +808,7 @@ namespace LanguageNarrow_en {
   LSTR MSG_SOUND                          = _UxGT("Sound");
   LSTR MSG_TUNE_STALL_N                   = _UxGT("@ axis Load Tuning");
   LSTR MSG_HOME_AND_TUNE                  = _UxGT("Home and tune");
+  LSTR MSG_HDMI_SCREEN                    = _UxGT("HDMI Screen");
   LSTR MSG_TOP_LEFT                       = _UxGT("Touch Top Left");
   LSTR MSG_BOTTOM_LEFT                    = _UxGT("Touch Bottom Left");
   LSTR MSG_TOP_RIGHT                      = _UxGT("Touch Top Right");
